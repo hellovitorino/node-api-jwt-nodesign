@@ -1,13 +1,16 @@
+
 import express from "express";
 import cors from "cors";
+import path from "path";
 
 // Importa as rotas de teste.
 import testRoutes from "./routes/testRoutes";
+
+// Importa as rotas de autenticação.
 import authRoutes from "./routes/authRoutes";
 
 // Importa as rotas de gerenciamento de usuários.
 import userRoutes from "./routes/userRoutes";
-
 
 // Cria a aplicação Express.
 const app = express();
@@ -27,28 +30,34 @@ app.use(cors({
 
 /**
  * Middleware para interpretar JSON.
- *
- * Permite que a aplicação receba dados JSON
- * no corpo das requisições HTTP.
  */
 app.use(express.json());
 
 /**
- * Registra as rotas de teste.
+ * Disponibiliza as imagens armazenadas no backend.
  *
- * Todas as rotas definidas em testRoutes
- * receberão o prefixo "/api/test".
+ * Exemplo:
+ * http://localhost:3000/uploads/perfil/nome-da-imagem.jpg
+ */
+app.use(
+  "/uploads",
+  express.static(path.join(process.cwd(), "uploads"))
+);
+
+/**
+ * Registra as rotas de teste.
  */
 app.use("/api/test", testRoutes);
 
-
-// Registra as rotas de autenticação.
-// Exemplo: POST /api/auth/register
+/**
+ * Registra as rotas de autenticação.
+ */
 app.use("/api/auth", authRoutes);
 
-// Associa as rotas de usuários ao prefixo /api/users.
+/**
+ * Registra as rotas de usuários.
+ */
 app.use("/api/users", userRoutes);
 
 // Exporta a aplicação Express.
-// O servidor HTTP será iniciado em server.ts.
 export default app;

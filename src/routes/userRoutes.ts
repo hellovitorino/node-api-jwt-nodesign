@@ -1,17 +1,16 @@
 
 import { Router } from "express";
 
-// Importa o middleware responsável pela autenticação.
 import { authMiddleware } from "../middlewares/authMiddleware";
+import { adminMiddleware } from "../middlewares/adminMiddleware";
+import { uploadFoto } from "../middlewares/uploadMiddleware";
 
-// Middleware de autorização da Etapa 7.
-import { adminMiddleware } from '../middlewares/adminMiddleware';
-
-// Importa os controllers das operações da própria conta.
 import {
   getMe,
   updateMe,
+  updatePassword,
   deleteMe,
+  uploadFotoPerfil,
   listUsers,
   getUserById,
   updateUserById,
@@ -20,52 +19,51 @@ import {
 
 const router = Router();
 
-// GET: consulta os dados do usuário autenticado.
+// Rotas da própria conta.
 router.get("/me", authMiddleware, getMe);
 
-// PUT: atualiza os dados do usuário autenticado.
 router.put("/me", authMiddleware, updateMe);
 
-// DELETE: exclui a conta do usuário autenticado.
+// Alteração de senha.
+router.put("/me/senha", authMiddleware, updatePassword);
+
+// Envia a foto de perfil.
+router.post(
+  "/me/foto",
+  authMiddleware,
+  uploadFoto.single("foto"),
+  uploadFotoPerfil
+);
+
 router.delete("/me", authMiddleware, deleteMe);
 
-/*
- * ROTAS ADMINISTRATIVAS
- *
- * Primeiro verificamos a autenticação.
- * Depois verificamos o papel administrativo.
- * Por último, executamos o controller.
- */
-
-// Lista todos os usuários.
+// Rotas administrativas.
 router.get(
-  '/',
+  "/",
   authMiddleware,
   adminMiddleware,
   listUsers
 );
 
-// Consulta um usuário pelo ID.
 router.get(
-  '/:id',
+  "/:id",
   authMiddleware,
   adminMiddleware,
   getUserById
 );
 
-// Atualiza um usuário pelo ID.
 router.put(
-  '/:id',
+  "/:id",
   authMiddleware,
   adminMiddleware,
   updateUserById
 );
 
-// Exclui um usuário pelo ID.
 router.delete(
-  '/:id',
+  "/:id",
   authMiddleware,
   adminMiddleware,
   deleteUserById
 );
+
 export default router;

@@ -1,26 +1,38 @@
+
 import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import db from "../database/database";
 import jwt, { type SignOptions } from "jsonwebtoken";
+import { randomInt, createHash } from "crypto";
+import { enviarCodigoRecuperacao } from "../services/emailService";
 
-// Custo utilizado pelo bcrypt para gerar o hash.
+// Custo utilizado pelo bcrypt.
 const SALT_ROUNDS = 10;
+
+// Tempo de validade do código: 15 minutos.
+const TEMPO_EXPIRACAO = 15 * 60 * 1000;
+
+// Formato básico de e-mail.
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Gera o hash SHA-256 do código de recuperação.
+ */
+function gerarHashCodigo(codigo: string): string {
+  return createHash("sha256")
+    .update(codigo)
+    .digest("hex");
+}
 
 /**
  * Realiza o cadastro público de um usuário.
- *
- * Recebe nome, e-mail e senha.
- * Valida os dados e salva o usuário no SQLite.
  */
 export async function register(
   req: Request,
   res: Response
 ): Promise<void> {
-
-  // 1. Obtém os dados enviados no corpo da requisição.
   const { name, email, password } = req.body ?? {};
 
-  // 2. Verifica se os dados obrigatórios são válidos.
   if (
     typeof name !== "string" ||
     typeof email !== "string" ||
@@ -35,21 +47,16 @@ export async function register(
     return;
   }
 
-  // 3. Remove espaços desnecessários.
   const normalizedName = name.trim();
   const normalizedEmail = email.trim().toLowerCase();
 
-  // 4. Valida o formato básico do e-mail.
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  if (!emailRegex.test(normalizedEmail)) {
+  if (!EMAIL_REGEX.test(normalizedEmail)) {
     res.status(400).json({
       message: "Formato de e-mail inválido."
     });
     return;
   }
 
-  // 5. Verifica o tamanho mínimo da senha.
   if (password.length < 8) {
     res.status(400).json({
       message: "A senha deve ter pelo menos 8 caracteres."
@@ -58,9 +65,6 @@ export async function register(
   }
 
   try {
-
-    // 6. Consulta se o e-mail já existe no banco.
-    // O parâmetro ? evita concatenar dados diretamente no SQL.
     const existingUser = db.prepare(
       "SELECT id FROM users WHERE email = ?"
     ).get(normalizedEmail);
@@ -72,14 +76,11 @@ export async function register(
       return;
     }
 
-    // 7. Transforma a senha em um hash usando bcrypt.
     const passwordHash = await bcrypt.hash(
       password,
       SALT_ROUNDS
     );
 
-    // 8. Insere o usuário no banco de dados.
-    // O papel é definido pelo backend, nunca pelo cliente.
     const result = db.prepare(`
       INSERT INTO users (name, email, password_hash, role)
       VALUES (?, ?, ?, ?)
@@ -90,8 +91,6 @@ export async function register(
       "user"
     );
 
-    // 9. Retorna os dados públicos do usuário criado.
-    // A senha e o hash não são incluídos na resposta.
     res.status(201).json({
       message: "Usuário cadastrado com sucesso.",
       user: {
@@ -103,9 +102,6 @@ export async function register(
     });
 
   } catch (error) {
-
-    // 10. Trata a possibilidade de um cadastro concorrente
-    // ter utilizado o mesmo e-mail.
     if (
       error instanceof Error &&
       error.message.includes("UNIQUE constraint failed")
@@ -116,18 +112,16 @@ export async function register(
       return;
     }
 
-    // Não enviamos detalhes internos do erro ao cliente.
+    console.error("Erro no cadastro:", error);
+
     res.status(500).json({
       message: "Erro interno ao cadastrar usuário."
     });
   }
 }
 
-
 /**
- * Representa os dados necessários para realizar o login.
- *
- * Não precisamos carregar todos os campos da tabela users.
+ * Representa os dados necessários para o login.
  */
 type LoginUser = {
   id: number;
@@ -136,18 +130,13 @@ type LoginUser = {
 
 /**
  * Realiza a autenticação de um usuário.
- *
- * Recebe e-mail e senha, verifica as credenciais
- * e gera um token JWT quando elas são válidas.
  */
 export async function login(
   req: Request,
   res: Response
 ): Promise<void> {
-  // 1. Recebe os dados enviados pelo cliente.
   const { email, password } = req.body ?? {};
 
-  // 2. Verifica se os dados obrigatórios foram enviados.
   if (
     typeof email !== "string" ||
     !email.trim() ||
@@ -155,26 +144,21 @@ export async function login(
     !password
   ) {
     res.status(400).json({
-      message: "E-mail e senha são obrigatórios"
+      message: "E-mail e senha são obrigatórios."
     });
     return;
   }
 
-  // 3. Obtém o segredo e o prazo de validade do JWT.
   const jwtSecret = process.env.JWT_SECRET;
   const jwtExpiresIn = process.env.JWT_EXPIRES_IN;
 
-  // Sem o segredo, não é seguro gerar um token.
   if (!jwtSecret || !jwtExpiresIn) {
     res.status(500).json({
-      message: "Erro de configuração do servidor"
+      message: "Erro de configuração do servidor."
     });
     return;
   }
 
-  // 4. Consulta o banco de dados pelo e-mail informado.
-  // O símbolo ? indica um parâmetro SQL.
-  // Isso evita concatenar dados do usuário na consulta.
   const sql = `
     SELECT id, password_hash
     FROM users
@@ -184,67 +168,317 @@ export async function login(
   let user: LoginUser | undefined;
 
   try {
-    user = db.prepare(sql).get(email.trim()) as LoginUser | undefined;
+    user = db.prepare(sql).get(
+      email.trim().toLowerCase()
+    ) as LoginUser | undefined;
   } catch {
     res.status(500).json({
-      message: "Erro interno do servidor"
+      message: "Erro interno do servidor."
     });
     return;
   }
 
-  // 5. Verifica se o usuário foi encontrado.
-  // A mesma mensagem será usada para senha incorreta.
   if (!user) {
     res.status(401).json({
-      message: "E-mail ou senha inválidos"
+      message: "E-mail ou senha inválidos."
     });
     return;
   }
 
   try {
-    // 6. Compara a senha recebida com o hash armazenado.
     const validPassword = await bcrypt.compare(
       password,
       user.password_hash
     );
 
-    // 7. Rejeita a tentativa se a senha estiver incorreta.
     if (!validPassword) {
       res.status(401).json({
-        message: "E-mail ou senha inválidos"
+        message: "E-mail ou senha inválidos."
       });
       return;
     }
 
-    // 8. Define o conteúdo do token.
-    // Incluímos somente o identificador do usuário.
     const payload = {
       id: user.id
     };
 
-    // 9. Configura o prazo de expiração.
     const options: SignOptions = {
       expiresIn: jwtExpiresIn as SignOptions["expiresIn"],
       algorithm: "HS256"
     };
 
-    // 10. Gera o JWT assinado com o segredo do servidor.
     const token = jwt.sign(
       payload,
       jwtSecret,
       options
     );
 
-    // 11. Retorna o token ao cliente.
-    // Não enviamos a senha nem o hash.
     res.status(200).json({
-      message: "Login realizado com sucesso",
+      message: "Login realizado com sucesso.",
       token
     });
+
   } catch {
-    // Evita expor detalhes técnicos ao cliente.
     res.status(500).json({
-      message: "Erro interno do servidor"
+      message: "Erro interno do servidor."
+    });
+  }
+}
+
+/**
+ * Solicita a recuperação de senha.
+ *
+ * Gera um código de seis dígitos,
+ * armazena somente seu hash e envia por e-mail.
+ */
+export async function forgotPassword(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const { email } = req.body ?? {};
+
+  if (
+    typeof email !== "string" ||
+    !email.trim() ||
+    !EMAIL_REGEX.test(email.trim().toLowerCase())
+  ) {
+    res.status(400).json({
+      message: "Informe um e-mail válido."
+    });
+    return;
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+
+  try {
+    const user = db.prepare(`
+      SELECT id
+      FROM users
+      WHERE email = ?
+    `).get(normalizedEmail) as { id: number } | undefined;
+
+    // A resposta não revela se o e-mail está cadastrado.
+    if (!user) {
+      res.status(200).json({
+        message: "Se o e-mail estiver cadastrado, você receberá as instruções de recuperação."
+      });
+      return;
+    }
+
+    // Gera um código aleatório de seis dígitos.
+    const codigo = randomInt(100000, 1000000).toString();
+
+    // Armazena somente o hash do código.
+    const tokenHash = gerarHashCodigo(codigo);
+
+    // Define a validade em milissegundos.
+    const expiracao = Date.now() + TEMPO_EXPIRACAO;
+
+    // Remove solicitações anteriores desse usuário.
+    db.prepare(`
+      DELETE FROM password_resets
+      WHERE user_id = ?
+    `).run(user.id);
+
+    // Registra a nova solicitação.
+    db.prepare(`
+      INSERT INTO password_resets (
+        user_id,
+        token_hash,
+        expires_at
+      )
+      VALUES (?, ?, ?)
+    `).run(
+      user.id,
+      tokenHash,
+      expiracao
+    );
+
+    try {
+      // Envia o código pelo Resend.
+      await enviarCodigoRecuperacao(
+        normalizedEmail,
+        codigo
+      );
+
+    } catch (emailError) {
+      // Remove o código caso o envio falhe.
+      db.prepare(`
+        DELETE FROM password_resets
+        WHERE user_id = ?
+      `).run(user.id);
+
+      console.error(
+        "Falha no envio do código de recuperação:",
+        emailError
+      );
+
+      res.status(503).json({
+        message: "Não foi possível enviar o e-mail de recuperação. Tente novamente mais tarde."
+      });
+      return;
+    }
+
+    res.status(200).json({
+      message: "Se o e-mail estiver cadastrado, você receberá as instruções de recuperação."
+    });
+
+  } catch (error) {
+    console.error("Erro na recuperação de senha:", error);
+
+    res.status(500).json({
+      message: "Erro interno ao solicitar recuperação de senha."
+    });
+  }
+}
+
+/**
+ * Redefine a senha utilizando o código recebido por e-mail.
+ *
+ * O código é invalidado após a utilização.
+ */
+export async function resetPassword(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const { email, codigo, novaSenha } = req.body ?? {};
+
+  if (
+    typeof email !== "string" ||
+    typeof codigo !== "string" ||
+    typeof novaSenha !== "string" ||
+    !email.trim() ||
+    !codigo.trim() ||
+    !novaSenha
+  ) {
+    res.status(400).json({
+      message: "E-mail, código e nova senha são obrigatórios."
+    });
+    return;
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedCodigo = codigo.trim();
+
+  if (!EMAIL_REGEX.test(normalizedEmail)) {
+    res.status(400).json({
+      message: "Informe um e-mail válido."
+    });
+    return;
+  }
+
+  if (!/^\d{6}$/.test(normalizedCodigo)) {
+    res.status(400).json({
+      message: "O código deve possuir seis dígitos."
+    });
+    return;
+  }
+
+  if (novaSenha.length < 8) {
+    res.status(400).json({
+      message: "A nova senha deve ter pelo menos 8 caracteres."
+    });
+    return;
+  }
+
+  try {
+    const user = db.prepare(`
+      SELECT id
+      FROM users
+      WHERE email = ?
+    `).get(normalizedEmail) as { id: number } | undefined;
+
+    if (!user) {
+      res.status(400).json({
+        message: "Código inválido ou expirado."
+      });
+      return;
+    }
+
+    const tokenHash = gerarHashCodigo(normalizedCodigo);
+
+    const solicitacao = db.prepare(`
+      SELECT id
+      FROM password_resets
+      WHERE user_id = ?
+        AND token_hash = ?
+        AND used = 0
+        AND expires_at > ?
+    `).get(
+      user.id,
+      tokenHash,
+      Date.now()
+    ) as { id: number } | undefined;
+
+    if (!solicitacao) {
+      res.status(400).json({
+        message: "Código inválido ou expirado."
+      });
+      return;
+    }
+
+    // Gera o hash da nova senha.
+    const novoPasswordHash = await bcrypt.hash(
+      novaSenha,
+      SALT_ROUNDS
+    );
+
+    // Atualiza a senha e invalida o código
+    // na mesma transação.
+    db.exec("BEGIN IMMEDIATE");
+
+    try {
+      const atualizacaoCodigo = db.prepare(`
+        UPDATE password_resets
+        SET used = 1
+        WHERE id = ?
+          AND used = 0
+          AND expires_at > ?
+      `).run(
+        solicitacao.id,
+        Date.now()
+      );
+
+      if (Number(atualizacaoCodigo.changes) !== 1) {
+        throw new Error("Código já utilizado ou expirado.");
+      }
+
+      db.prepare(`
+        UPDATE users
+        SET password_hash = ?,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(
+        novoPasswordHash,
+        user.id
+      );
+
+      db.exec("COMMIT");
+
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+
+    res.status(200).json({
+      message: "Senha redefinida com sucesso. Você já pode entrar com sua nova senha."
+    });
+
+  } catch (error) {
+    console.error("Erro ao redefinir senha:", error);
+
+    if (
+      error instanceof Error &&
+      error.message.includes("Código já utilizado")
+    ) {
+      res.status(400).json({
+        message: "Código inválido ou expirado."
+      });
+      return;
+    }
+
+    res.status(500).json({
+      message: "Erro interno ao redefinir senha."
     });
   }
 }

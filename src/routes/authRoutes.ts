@@ -1,16 +1,24 @@
 import { Router } from "express";
 
-// Importa a função responsável pelo cadastro.
-import { register, login } from "../controllers/authController";
+import {
+  register,
+  login,
+  forgotPassword,
+  resetPassword
+} from "../controllers/authController";
 
-// Cria um agrupamento de rotas do Express.
 const router = Router();
 
-// Associa o método POST à função register.
+// Cadastro de usuários.
 router.post("/register", register);
 
-// Rota pública para autenticação de usuários.
+// Login de usuários.
 router.post("/login", login);
 
-// Exporta as rotas para utilização no app.ts.
+// Solicitação de recuperação de senha.
+router.post("/forgot-password", forgotPassword);
+
+// Redefinição de senha com o código recebido por e-mail.
+router.post("/reset-password", resetPassword);
+
 export default router;

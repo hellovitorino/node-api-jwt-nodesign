@@ -3,7 +3,7 @@ import database from './database';
 
 // Obtém o e-mail informado no terminal.
 // Exemplo: npx tsx src/database/createAdmin.ts admin@email.com
-const email = process.argv[2];
+const email = process.argv[2]?.trim().toLowerCase();
 
 async function createAdmin() {
   // Impede a execução sem um e-mail.

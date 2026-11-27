@@ -1,47 +1,69 @@
 
 import db from "./database";
 
-// SQL responsável por criar a tabela de usuários.
-// IF NOT EXISTS impede erro caso a tabela já exista.
-const createUsersTable: string = `
+// Cria a tabela de usuários caso ela ainda não exista.
+const createUsersTable = `
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-
     name TEXT NOT NULL,
-
     email TEXT NOT NULL UNIQUE,
-
     password_hash TEXT NOT NULL,
-
     role TEXT NOT NULL DEFAULT 'user'
       CHECK (role IN ('user', 'admin')),
-
-    created_at TEXT NOT NULL
-      DEFAULT CURRENT_TIMESTAMP,
-
-    updated_at TEXT NOT NULL
-      DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 `;
 
-// Executa o comando SQL no banco de dados.
 db.exec(createUsersTable);
 
-// Informa que a inicialização terminou.
-console.log("Banco de dados inicializado com sucesso!");
+// Verifica as colunas existentes na tabela users.
+const columns = db.prepare(
+  "PRAGMA table_info(users)"
+).all() as { name: string }[];
 
-// Consulta a estrutura das colunas da tabela users.
-// PRAGMA table_info retorna informações como nome e tipo.
-const columns = db.prepare("PRAGMA table_info(users)").all();
+// Adiciona foto_url caso ainda não exista.
+if (!columns.some(column => column.name === "foto_url")) {
+  db.exec(`
+    ALTER TABLE users
+    ADD COLUMN foto_url TEXT DEFAULT NULL
+  `);
 
-// Exibe as informações no terminal em formato de tabela.
-console.table(columns);
+  console.log("Coluna foto_url adicionada com sucesso!");
+} else {
+  console.log("A coluna foto_url já existe.");
+}
 
-// Consulta a quantidade de registros da tabela users.
+// Cria a tabela de recuperação de senha.
+const createPasswordResetsTable = `
+  CREATE TABLE IF NOT EXISTS password_resets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id)
+      REFERENCES users(id)
+      ON DELETE CASCADE
+  );
+`;
+
+db.exec(createPasswordResetsTable);
+
+// Consulta a estrutura atualizada.
+const updatedColumns = db.prepare(
+  "PRAGMA table_info(users)"
+).all();
+
+console.table(updatedColumns);
+
+// Consulta a quantidade de usuários.
 const result = db.prepare(
   "SELECT COUNT(*) AS total FROM users"
 ).get() as { total: number };
 
-// Exibe a quantidade de usuários cadastrados.
 console.log("Total de usuários:", result.total);
-
+console.log("Tabela de recuperação de senha verificada.");
+console.log("Banco de dados inicializado com sucesso!");
