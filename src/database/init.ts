@@ -1,7 +1,7 @@
 
 import db from "./database";
 
-// Cria a tabela de usuários caso ela ainda não exista.
+// Cria a tabela de usuários.
 const createUsersTable = `
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -52,11 +52,28 @@ const createPasswordResetsTable = `
 
 db.exec(createPasswordResetsTable);
 
-// Consulta a estrutura atualizada.
+// Cria a tabela de artigos.
+const createArticlesTable = `
+  CREATE TABLE IF NOT EXISTS articles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    capa_url TEXT,
+    titulo TEXT NOT NULL,
+    descricao_breve TEXT NOT NULL,
+    texto TEXT NOT NULL,
+    referencias TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`;
+
+db.exec(createArticlesTable);
+
+// Consulta as colunas da tabela users.
 const updatedColumns = db.prepare(
   "PRAGMA table_info(users)"
 ).all();
 
+console.log("Estrutura da tabela users:");
 console.table(updatedColumns);
 
 // Consulta a quantidade de usuários.
@@ -64,6 +81,14 @@ const result = db.prepare(
   "SELECT COUNT(*) AS total FROM users"
 ).get() as { total: number };
 
+// Consulta a quantidade de artigos.
+const articlesResult = db.prepare(
+  "SELECT COUNT(*) AS total FROM articles"
+).get() as { total: number };
+
 console.log("Total de usuários:", result.total);
+console.log("Total de artigos:", articlesResult.total);
+
 console.log("Tabela de recuperação de senha verificada.");
+console.log("Tabela de artigos verificada.");
 console.log("Banco de dados inicializado com sucesso!");
