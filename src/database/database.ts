@@ -23,5 +23,10 @@ fs.mkdirSync(databaseDirectory, { recursive: true });
 // Se o arquivo não existir, ele será criado automaticamente.
 const db = new DatabaseSync(absolutePath);
 
+// Ativa as chaves estrangeiras do SQLite.
+// Isso permite que a exclusão de uma pergunta
+// também exclua automaticamente suas alternativas.
+db.exec("PRAGMA foreign_keys = ON");
+
 // Disponibiliza a conexão para outros arquivos do projeto.
 export default db;

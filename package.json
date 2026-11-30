@@ -3,13 +3,14 @@
   "version": "1.0.0",
   "description": "Projeto didático de desenvolvimento de uma **API REST para gerenciamento de usuários**, utilizando Node.js, TypeScript, Express, SQLite e autenticação com JSON Web Token (JWT).",
   "main": "index.js",
-  "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "db:init": "tsx src/database/init.ts",
-    "build": "tsc",
-    "start": "node dist/server.js",
-    "admin:create": "tsx src/database/createAdmin.ts"
-  },
+ "scripts": {
+  "dev": "tsx watch src/server.ts",
+  "db:init": "tsx src/database/init.ts",
+  "build": "tsc",
+  "start": "node dist/server.js",
+  "admin:create": "tsx src/database/createAdmin.ts",
+  "quiz:seed": "tsx src/database/seedQuiz.ts"
+},
   "repository": {
     "type": "git",
     "url": "git+https://github.com/daguiardev/node-api-jwt-nodesign.git"

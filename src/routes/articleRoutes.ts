@@ -8,6 +8,7 @@ import {
   listarArtigos,
   obterArtigo,
   criarArtigo,
+  editarArtigo,
   excluirArtigo
 } from "../controllers/articleController";
 
@@ -24,6 +25,13 @@ router.post(
   authMiddleware,
   adminMiddleware,
   criarArtigo
+);
+
+router.put(
+  "/:id",
+  authMiddleware,
+  adminMiddleware,
+  editarArtigo
 );
 
 router.delete(

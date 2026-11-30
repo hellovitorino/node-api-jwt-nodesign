@@ -15,6 +15,9 @@ import userRoutes from "./routes/userRoutes";
 // Importa as rotas de artigos.
 import articleRoutes from "./routes/articleRoutes";
 
+// Importa as rotas do Quiz.
+import quizRoutes from "./routes/quizRoutes";
+
 // Cria a aplicação Express.
 const app = express();
 
@@ -60,6 +63,11 @@ app.use("/api/users", userRoutes);
  * Registra as rotas de artigos.
  */
 app.use("/api/articles", articleRoutes);
+
+/**
+ * Registra as rotas do Quiz.
+ */
+app.use("/api/quiz", quizRoutes);
 
 // Exporta a aplicação Express.
 export default app;
