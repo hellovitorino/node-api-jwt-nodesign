@@ -12,14 +12,14 @@ import authRoutes from "./routes/authRoutes";
 // Importa as rotas de gerenciamento de usuários.
 import userRoutes from "./routes/userRoutes";
 
+// Importa as rotas de artigos.
+import articleRoutes from "./routes/articleRoutes";
+
 // Cria a aplicação Express.
 const app = express();
 
 /**
  * Configuração do CORS.
- *
- * A variável CORS_ORIGIN define qual origem
- * poderá acessar a API por meio do navegador.
  */
 const corsOrigin =
   process.env.CORS_ORIGIN || "http://localhost:4200";
@@ -35,9 +35,6 @@ app.use(express.json());
 
 /**
  * Disponibiliza as imagens armazenadas no backend.
- *
- * Exemplo:
- * http://localhost:3000/uploads/perfil/nome-da-imagem.jpg
  */
 app.use(
   "/uploads",
@@ -58,6 +55,11 @@ app.use("/api/auth", authRoutes);
  * Registra as rotas de usuários.
  */
 app.use("/api/users", userRoutes);
+
+/**
+ * Registra as rotas de artigos.
+ */
+app.use("/api/articles", articleRoutes);
 
 // Exporta a aplicação Express.
 export default app;
