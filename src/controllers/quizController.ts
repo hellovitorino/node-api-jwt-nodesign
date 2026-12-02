@@ -31,6 +31,14 @@ type FaixaResultado = {
   ordem: number;
 };
 
+// Estrutura da pontuação possível do Quiz.
+type PontuacaoPossivel = {
+  totalPerguntas: number;
+  perguntasSemOpcoes: number;
+  pontuacaoMinima: number;
+  pontuacaoMaxima: number;
+};
+
 // Consulta os dados de uma pergunta.
 const selecionarPerguntas = `
   SELECT
@@ -713,10 +721,12 @@ export function excluirResultadoQuiz(
   }
 }
 
-
 /**
  * Recebe as respostas, calcula a pontuação e retorna a faixa correspondente.
  * Rota pública. As respostas não são armazenadas no banco.
+ *
+ * As faixas são calculadas proporcionalmente à pontuação mínima
+ * e máxima possível de todas as perguntas cadastradas.
  */
 export function responderQuiz(
   req: Request,
@@ -775,20 +785,51 @@ export function responderQuiz(
       return;
     }
 
-    // Confere se todas as perguntas cadastradas foram respondidas.
-    const totalPerguntas = db.prepare(`
-      SELECT COUNT(*) AS total
-      FROM quiz_questions
-    `).get() as { total: number };
+    // Calcula a pontuação mínima e máxima possível de cada pergunta.
+    const pontuacaoPossivel = db.prepare(`
+      SELECT
+        COUNT(*) AS totalPerguntas,
+        SUM(
+          CASE
+            WHEN totalOpcoes = 0 THEN 1
+            ELSE 0
+          END
+        ) AS perguntasSemOpcoes,
+        COALESCE(SUM(pontosMinimos), 0) AS pontuacaoMinima,
+        COALESCE(SUM(pontosMaximos), 0) AS pontuacaoMaxima
+      FROM (
+        SELECT
+          q.id,
+          COUNT(o.id) AS totalOpcoes,
+          MIN(o.pontos) AS pontosMinimos,
+          MAX(o.pontos) AS pontosMaximos
+        FROM quiz_questions q
+        LEFT JOIN quiz_options o
+          ON o.question_id = q.id
+        GROUP BY q.id
+      )
+    `).get() as PontuacaoPossivel;
 
-    if (totalPerguntas.total === 0) {
+    if (pontuacaoPossivel.totalPerguntas === 0) {
       res.status(400).json({
         message: "O Quiz ainda não possui perguntas cadastradas."
       });
       return;
     }
 
-    if (respostasRecebidas.length !== totalPerguntas.total) {
+    if (
+      pontuacaoPossivel.perguntasSemOpcoes > 0
+    ) {
+      res.status(400).json({
+        message: "Existe uma pergunta sem alternativas cadastradas."
+      });
+      return;
+    }
+
+    // Confere se todas as perguntas cadastradas foram respondidas.
+    if (
+      respostasRecebidas.length !== pontuacaoPossivel.totalPerguntas
+    ) {
       res.status(400).json({
         message: "Responda todas as perguntas antes de finalizar o Quiz."
       });
@@ -821,30 +862,68 @@ export function responderQuiz(
       pontuacaoTotal += opcao.pontos;
     }
 
-    // Localiza a faixa correspondente à pontuação.
-    const resultado = db.prepare(`
-      ${selecionarResultados}
-      WHERE pontos_min <= ?
-        AND pontos_max >= ?
-      ORDER BY ordem ASC, id ASC
-      LIMIT 1
-    `).get(
-      pontuacaoTotal,
-      pontuacaoTotal
-    ) as FaixaResultado | undefined;
+    const pontuacaoMinima = pontuacaoPossivel.pontuacaoMinima;
+    const pontuacaoMaxima = pontuacaoPossivel.pontuacaoMaxima;
 
-    if (!resultado) {
+    // Busca as três faixas cadastradas, respeitando sua ordem.
+    const faixas = db.prepare(`
+      ${selecionarResultados}
+      ORDER BY ordem ASC, id ASC
+    `).all() as FaixaResultado[];
+
+    if (faixas.length !== 3) {
       res.status(500).json({
-        message: "Não existe uma faixa de resultado cadastrada para essa pontuação."
+        message: "O Quiz precisa ter exatamente três faixas de resultado cadastradas."
       });
       return;
     }
 
+    // Calcula a posição proporcional da pontuação obtida.
+    const amplitude = pontuacaoMaxima - pontuacaoMinima;
+
+    let indiceResultado = 0;
+
+    if (amplitude > 0) {
+      const proporcao =
+        (pontuacaoTotal - pontuacaoMinima) / amplitude;
+
+      if (proporcao <= 1 / 3) {
+        indiceResultado = 0;
+      } else if (proporcao <= 2 / 3) {
+        indiceResultado = 1;
+      } else {
+        indiceResultado = 2;
+      }
+    }
+
+    // Calcula os limites dinâmicos das três faixas.
+    const limitePrimeiraFaixa =
+      pontuacaoMinima + Math.floor(amplitude / 3);
+
+    const limiteSegundaFaixa =
+      pontuacaoMinima + Math.floor((amplitude * 2) / 3);
+
+    let pontosMinResultado: number;
+    let pontosMaxResultado: number;
+
+    if (indiceResultado === 0) {
+      pontosMinResultado = pontuacaoMinima;
+      pontosMaxResultado = limitePrimeiraFaixa;
+    } else if (indiceResultado === 1) {
+      pontosMinResultado = limitePrimeiraFaixa + 1;
+      pontosMaxResultado = limiteSegundaFaixa;
+    } else {
+      pontosMinResultado = limiteSegundaFaixa + 1;
+      pontosMaxResultado = pontuacaoMaxima;
+    }
+
+    const resultado = faixas[indiceResultado];
+
     res.status(200).json({
       pontuacaoTotal,
       resultado: {
-        pontosMin: resultado.pontosMin,
-        pontosMax: resultado.pontosMax,
+        pontosMin: pontosMinResultado,
+        pontosMax: pontosMaxResultado,
         titulo: resultado.titulo,
         mensagem: resultado.mensagem
       }
